@@ -46,3 +46,63 @@ test.describe('assets', () => {
     });
   }
 });
+
+import { assertBasicPage, startServer, playwright, read } from './helpers.mjs';
+
+test.describe('episode page', () => {
+  const spring = join(ROOT, 'episodes/spring.html');
+  const html = () => read(spring);
+
+  test('spring page passes the basic page checks', () => assertBasicPage(spring));
+
+  test('spring page title ends with the site name and is an episode', () => {
+    assert.match(html(), /<title>[^<]+ — The Little Traveler<\/title>/);
+    assert.match(html(), /<meta property="og:type" content="video.other"/);
+  });
+
+  test('video has controls, muted, playsinline, poster, aria-label and never autoplays', () => {
+    const v = html().match(/<video[^>]*>/)?.[0] || '';
+    for (const a of ['controls', 'muted', 'playsinline']) assert.match(v, new RegExp(`\\s${a}[\\s>]`), a);
+    assert.match(v, /poster="[^"]+"/);
+    assert.match(v, /aria-label="[^"]+"/);
+    assert.doesNotMatch(html(), /autoplay/);
+  });
+
+  test('follow button does not link anywhere until the TikTok URL is known', () => {
+    const a = html().match(/<a[^>]*data-todo="tiktok-url"[^>]*>/)?.[0] || '';
+    assert.ok(a, 'follow button with data-todo="tiktok-url" missing');
+    assert.doesNotMatch(a, /\shref=/);
+    assert.match(a, /aria-disabled="true"/);
+    assert.match(html(), /Follow on TikTok \(soon\)/);
+  });
+
+  test('signup block says it opens soon and has no form action', () => {
+    assert.match(html(), /data-todo="signup-service"/);
+    assert.match(html(), /Signup opens soon/);
+    assert.doesNotMatch(html(), /<form[^>]*action=/);
+  });
+
+  test('stylesheet respects prefers-reduced-motion', () => {
+    assert.match(read(join(ROOT, 'assets/css/style.css')), /prefers-reduced-motion:\s*reduce/);
+  });
+
+  test('template has the three placeholders', () => {
+    const t = read(join(ROOT, 'episodes/_template.html'));
+    for (const p of ['{{slug}}', '{{title}}', '{{description}}']) assert.ok(t.includes(p), p);
+  });
+
+  test('no horizontal scroll at 360 px and the video fits the screen', async () => {
+    const srv = await startServer();
+    const browser = await playwright().chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 360, height: 640 } });
+      await page.goto(`${srv.url}/episodes/spring.html`);
+      const m = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        video: document.querySelector('video').getBoundingClientRect().width,
+      }));
+      assert.ok(m.scroll <= 360, `scrollWidth ${m.scroll}`);
+      assert.ok(m.video <= 360, `video width ${m.video}`);
+    } finally { await browser.close(); await srv.close(); }
+  });
+});
