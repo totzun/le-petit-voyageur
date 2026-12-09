@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}} — The Little Traveler</title>
 <meta name="description" content="{{description}}">
-<link rel="canonical" href="https://example.invalid/episodes/{{slug}}.html" data-todo="site-url">
+<link rel="canonical" href="{{base}}episodes/{{slug}}.html" data-todo="site-url">
 <meta property="og:site_name" content="The Little Traveler">
 <meta property="og:type" content="video.other">
 <meta property="og:title" content="{{title}} — The Little Traveler">
 <meta property="og:description" content="{{description}}">
-<meta property="og:image" content="https://example.invalid/assets/img/{{slug}}-og.jpg">
+<meta property="og:image" content="{{base}}assets/img/{{slug}}-og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#f6f3ea">
 <link rel="stylesheet" href="../assets/css/style.css">
+<script type="application/ld+json">{{jsonld}}</script>
 </head>
 <body>
 <header class="site-header"><a class="site-name" href="../index.html">The Little Traveler</a></header>

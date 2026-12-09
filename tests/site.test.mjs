@@ -149,3 +149,75 @@ test.describe('home page', () => {
     });
   }
 });
+
+import { mkdtempSync, cpSync, copyFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+
+function siteCopy() {
+  const dir = mkdtempSync(join(tmpdir(), 'lt-'));
+  for (const p of ['scripts', 'assets', 'episodes', 'index.html']) cpSync(join(ROOT, p), join(dir, p), { recursive: true });
+  return dir;
+}
+const run = (dir, script, ...args) => spawnSync('node', [join(dir, 'scripts', script), ...args], { encoding: 'utf8' });
+const jsonLd = (html) => JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1] || 'null');
+
+test.describe('search and growth', () => {
+  test('spring page has VideoObject structured data', () => {
+    const d = jsonLd(read(join(ROOT, 'episodes/spring.html')));
+    assert.equal(d['@type'], 'VideoObject');
+    assert.equal(d.name, 'Spring Always Comes Back');
+    assert.ok(d.description.length > 20);
+    assert.match(d.thumbnailUrl, /assets\/img\/spring-poster\.jpg$/);
+    assert.match(d.contentUrl, /assets\/video\/spring\.mp4$/);
+    assert.equal(d.duration, 'PT10S');
+  });
+
+  test('home has WebSite structured data', () => {
+    const d = jsonLd(read(join(ROOT, 'index.html')));
+    assert.equal(d['@type'], 'WebSite');
+    assert.equal(d.name, 'The Little Traveler');
+    assert.ok(d.url);
+  });
+
+  test('new-episode creates a page that passes the basic checks', () => {
+    const dir = siteCopy();
+    copyFileSync(join(dir, 'assets/video/spring.mp4'), join(dir, 'assets/video/test-episode.mp4'));
+    for (const s of ['poster', 'og']) copyFileSync(join(dir, `assets/img/spring-${s}.jpg`), join(dir, `assets/img/test-episode-${s}.jpg`));
+    const r = run(dir, 'new-episode.mjs', 'test-episode', 'Test Episode');
+    assert.equal(r.status, 0, r.stderr);
+    const file = join(dir, 'episodes/test-episode.html');
+    assertBasicPage(file);
+    const html = read(file);
+    assert.doesNotMatch(html, /\{\{/);
+    assert.match(html, /<title>Test Episode — The Little Traveler<\/title>/);
+    assert.equal(jsonLd(html).name, 'Test Episode');
+    assert.equal(jsonLd(html).duration, 'PT10S');
+  });
+
+  test('new-episode refuses to overwrite an existing episode', () => {
+    const r = run(siteCopy(), 'new-episode.mjs', 'spring', 'Again');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /already exists/);
+  });
+
+  test('new-episode tells you to run make-assets when the video is missing', () => {
+    const r = run(siteCopy(), 'new-episode.mjs', 'nope', 'Nope');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /make-assets/);
+  });
+
+  test('sitemap lists home and episodes but not the template, and is up to date', () => {
+    const committed = read(join(ROOT, 'sitemap.xml'));
+    assert.match(committed, /<loc>https:\/\/example\.invalid\/<\/loc>/);
+    assert.match(committed, /<loc>https:\/\/example\.invalid\/episodes\/spring\.html<\/loc>/);
+    assert.doesNotMatch(committed, /_template/);
+    const dir = siteCopy();
+    assert.equal(run(dir, 'build-sitemap.mjs').status, 0);
+    assert.equal(read(join(dir, 'sitemap.xml')), committed, 'sitemap.xml is stale: run node scripts/build-sitemap.mjs');
+  });
+
+  test('robots.txt points at the sitemap', () => {
+    assert.match(read(join(ROOT, 'robots.txt')), /^Sitemap: https:\/\/example\.invalid\/sitemap\.xml$/m);
+  });
+});
