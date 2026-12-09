@@ -106,3 +106,46 @@ test.describe('episode page', () => {
     } finally { await browser.close(); await srv.close(); }
   });
 });
+
+test.describe('home page', () => {
+  const home = join(ROOT, 'index.html');
+  const html = () => read(home);
+
+  test('home passes the basic page checks', () => assertBasicPage(home));
+
+  test('home shows the tagline and a draft story flagged for the creator', () => {
+    assert.match(html(), /A little traveler walking through paintings\./);
+    assert.match(html(), /data-todo="traveler-story"/);
+  });
+
+  test('home links to the spring episode', () => {
+    assert.match(html(), /href="episodes\/spring\.html"/);
+  });
+
+  test('grid has exactly one episode card and one "soon" card', () => {
+    assert.equal((html().match(/class="card"/g) || []).length, 1);
+    assert.equal((html().match(/class="card soon"/g) || []).length, 1);
+    assert.match(html(), /More journeys soon/);
+  });
+
+  test('home follow button and signup are honest placeholders', () => {
+    const a = html().match(/<a[^>]*data-todo="tiktok-url"[^>]*>/)?.[0] || '';
+    assert.ok(a, 'follow button missing');
+    assert.doesNotMatch(a, /\shref=/);
+    assert.match(html(), /Signup opens soon/);
+    assert.doesNotMatch(html(), /<form[^>]*action=/);
+  });
+
+  for (const width of [360, 1280]) {
+    test(`no horizontal scroll at ${width} px`, async () => {
+      const srv = await startServer();
+      const browser = await playwright().chromium.launch();
+      try {
+        const page = await browser.newPage({ viewport: { width, height: 800 } });
+        await page.goto(`${srv.url}/index.html`);
+        const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(scroll <= width, `scrollWidth ${scroll}`);
+      } finally { await browser.close(); await srv.close(); }
+    });
+  }
+});
