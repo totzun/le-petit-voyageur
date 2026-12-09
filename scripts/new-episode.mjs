@@ -49,5 +49,29 @@ let html = readFileSync(join(ROOT, 'episodes/_template.html'), 'utf8');
 for (const [k, v] of Object.entries(values)) html = html.replaceAll(`{{${k}}}`, () => v);
 if (!base.includes('example.invalid')) html = html.replace(' data-todo="site-url"', '');
 
+if (description.length > 160) console.error(`Warning: description is ${description.length} characters; keep it under 160 (pass your own as the third argument).`);
+
+// Link the new episode after the current latest one (order = order of cards on the home page).
+const SOON = 'More journeys soon';
+const cards = [...home.matchAll(/<a class="card" href="episodes\/([a-z0-9-]+)\.html"/g)].map((m) => m[1]);
+const prev = cards.at(-1);
+if (prev) {
+  const prevFile = join(ROOT, 'episodes', `${prev}.html`);
+  if (existsSync(prevFile)) {
+    writeFileSync(prevFile, readFileSync(prevFile, 'utf8').replace(`<span>${SOON}</span>`, `<a href="${slug}.html">Next journey →</a>`));
+  }
+  html = html.replace(`<span>${SOON}</span>`, `<a href="${prev}.html">← Previous journey</a> · <span>${SOON}</span>`);
+}
+
+// Add its card to the home grid, just before the "soon" card.
+const card = `    <li><a class="card" href="episodes/${slug}.html">
+      <img src="assets/img/${slug}-poster.jpg" width="720" height="1280" alt="" loading="lazy">
+      <span>${esc(title)}</span>
+    </a></li>
+`;
+const soonCard = '    <li><div class="card soon">';
+if (home.includes(soonCard)) writeFileSync(join(ROOT, 'index.html'), home.replace(soonCard, () => card + soonCard));
+else console.error('Warning: could not find the "soon" card in index.html; add the episode card by hand.');
+
 writeFileSync(join(ROOT, 'episodes', `${slug}.html`), html);
-console.log(`Created episodes/${slug}.html\nNext: add a card for it in index.html, then run: node scripts/build-sitemap.mjs`);
+console.log(`Created episodes/${slug}.html and added its card to index.html\nNext: node scripts/build-sitemap.mjs`);

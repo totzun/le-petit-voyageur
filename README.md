@@ -2,6 +2,11 @@
 
 A small static website for the "Little Traveler" TikTok videos: a home page and one page per painting episode. Plain HTML and CSS, no build step.
 
+## Prerequisites
+
+- Node 22 or newer, Python 3, and `ffmpeg` (with `ffprobe`).
+- For the tests: `npm install` then `npx playwright install chromium`.
+
 ## Preview
 
 ```bash
@@ -16,9 +21,9 @@ Then open http://localhost:8000/ in a browser.
    `scripts/make-assets.sh path/to/video.mp4 my-slug`
 2. Create the page:
    `node scripts/new-episode.mjs my-slug "Episode title" "One or two sentences about it."`
-3. Add a card for it in the grid of `index.html` (copy the existing card).
-4. Update the sitemap: `node scripts/build-sitemap.mjs`
-5. Check everything: `npm test`
+   This also adds its card to the home page and links it with the previous episode.
+3. Update the sitemap: `node scripts/build-sitemap.mjs`
+4. Check everything: `npm test`
 
 ## What is still missing
 

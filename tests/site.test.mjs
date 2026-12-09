@@ -47,7 +47,7 @@ test.describe('assets', () => {
   }
 });
 
-import { assertBasicPage, startServer, playwright, read } from './helpers.mjs';
+import { assertBasicPage, assertHonestPlaceholders, assertHomeGrid, startServer, playwright, read } from './helpers.mjs';
 
 test.describe('episode page', () => {
   const spring = join(ROOT, 'episodes/spring.html');
@@ -60,27 +60,16 @@ test.describe('episode page', () => {
     assert.match(html(), /<meta property="og:type" content="video.other"/);
   });
 
-  test('video has controls, muted, playsinline, poster, aria-label and never autoplays', () => {
+  test('video has controls, playsinline, poster, aria-label, plays with sound when tapped and never autoplays', () => {
     const v = html().match(/<video[^>]*>/)?.[0] || '';
-    for (const a of ['controls', 'muted', 'playsinline']) assert.match(v, new RegExp(`\\s${a}[\\s>]`), a);
+    for (const a of ['controls', 'playsinline']) assert.match(v, new RegExp(`\\s${a}[\\s>]`), a);
+    assert.doesNotMatch(v, /\smuted[\s>]/, 'muted hides the soundtrack from a visitor who taps play');
     assert.match(v, /poster="[^"]+"/);
     assert.match(v, /aria-label="[^"]+"/);
     assert.doesNotMatch(html(), /autoplay/);
   });
 
-  test('follow button does not link anywhere until the TikTok URL is known', () => {
-    const a = html().match(/<a[^>]*data-todo="tiktok-url"[^>]*>/)?.[0] || '';
-    assert.ok(a, 'follow button with data-todo="tiktok-url" missing');
-    assert.doesNotMatch(a, /\shref=/);
-    assert.match(a, /aria-disabled="true"/);
-    assert.match(html(), /Follow on TikTok \(soon\)/);
-  });
-
-  test('signup block says it opens soon and has no form action', () => {
-    assert.match(html(), /data-todo="signup-service"/);
-    assert.match(html(), /Signup opens soon/);
-    assert.doesNotMatch(html(), /<form[^>]*action=/);
-  });
+  test('follow button and signup are honest whatever is filled in', () => assertHonestPlaceholders(html(), 'spring'));
 
   test('stylesheet respects prefers-reduced-motion', () => {
     assert.match(read(join(ROOT, 'assets/css/style.css')), /prefers-reduced-motion:\s*reduce/);
@@ -113,28 +102,18 @@ test.describe('home page', () => {
 
   test('home passes the basic page checks', () => assertBasicPage(home));
 
-  test('home shows the tagline and a draft story flagged for the creator', () => {
+  test('home shows the tagline and the story of the traveler', () => {
     assert.match(html(), /A little traveler walking through paintings\./);
-    assert.match(html(), /data-todo="traveler-story"/);
+    assert.match(html(), /Who is the little traveler\?/);
   });
 
   test('home links to the spring episode', () => {
     assert.match(html(), /href="episodes\/spring\.html"/);
   });
 
-  test('grid has exactly one episode card and one "soon" card', () => {
-    assert.equal((html().match(/class="card"/g) || []).length, 1);
-    assert.equal((html().match(/class="card soon"/g) || []).length, 1);
-    assert.match(html(), /More journeys soon/);
-  });
+  test('grid has at least one episode card and exactly one "soon" card', () => assertHomeGrid(html()));
 
-  test('home follow button and signup are honest placeholders', () => {
-    const a = html().match(/<a[^>]*data-todo="tiktok-url"[^>]*>/)?.[0] || '';
-    assert.ok(a, 'follow button missing');
-    assert.doesNotMatch(a, /\shref=/);
-    assert.match(html(), /Signup opens soon/);
-    assert.doesNotMatch(html(), /<form[^>]*action=/);
-  });
+  test('home follow button and signup are honest whatever is filled in', () => assertHonestPlaceholders(html(), 'home'));
 
   for (const width of [360, 1280]) {
     test(`no horizontal scroll at ${width} px`, async () => {
@@ -150,7 +129,7 @@ test.describe('home page', () => {
   }
 });
 
-import { mkdtempSync, cpSync, copyFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, cpSync, copyFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
@@ -195,6 +174,30 @@ test.describe('search and growth', () => {
     assert.equal(jsonLd(html).duration, 'PT10S');
   });
 
+  test('after a second episode the README flow leaves episodes linked, the home grid updated and the checks green', () => {
+    const dir = siteCopy();
+    copyFileSync(join(dir, 'assets/video/spring.mp4'), join(dir, 'assets/video/second.mp4'));
+    for (const s of ['poster', 'og']) copyFileSync(join(dir, `assets/img/spring-${s}.jpg`), join(dir, `assets/img/second-${s}.jpg`));
+    const r = run(dir, 'new-episode.mjs', 'second', 'Second Journey');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(run(dir, 'build-sitemap.mjs').status, 0);
+    const spring = read(join(dir, 'episodes/spring.html'));
+    const second = read(join(dir, 'episodes/second.html'));
+    assert.match(spring, /<a href="second\.html">Next journey/);
+    assert.doesNotMatch(spring, /More journeys soon/, 'spring still says "soon" although a next episode exists');
+    assert.match(second, /<a href="spring\.html">.*Previous journey/);
+    const home = read(join(dir, 'index.html'));
+    assert.match(home, /<a class="card" href="episodes\/second\.html">[\s\S]*?Second Journey/);
+    assertHomeGrid(home);
+    for (const f of ['index.html', 'episodes/spring.html', 'episodes/second.html']) assertBasicPage(join(dir, f));
+    assert.match(read(join(dir, 'sitemap.xml')), /episodes\/second\.html/);
+  });
+
+  test('package.json declares playwright for a fresh clone', () => {
+    const pkg = JSON.parse(read(join(ROOT, 'package.json')));
+    assert.ok(pkg.devDependencies?.playwright, 'playwright missing from devDependencies');
+  });
+
   test('new-episode refuses to overwrite an existing episode', () => {
     const r = run(siteCopy(), 'new-episode.mjs', 'spring', 'Again');
     assert.notEqual(r.status, 0);
@@ -209,8 +212,9 @@ test.describe('search and growth', () => {
 
   test('sitemap lists home and episodes but not the template, and is up to date', () => {
     const committed = read(join(ROOT, 'sitemap.xml'));
-    assert.match(committed, /<loc>https:\/\/example\.invalid\/<\/loc>/);
-    assert.match(committed, /<loc>https:\/\/example\.invalid\/episodes\/spring\.html<\/loc>/);
+    const base = read(join(ROOT, 'index.html')).match(/<link rel="canonical" href="([^"]+)"/)[1];
+    assert.ok(committed.includes(`<loc>${base}</loc>`));
+    assert.ok(committed.includes(`<loc>${base}episodes/spring.html</loc>`));
     assert.doesNotMatch(committed, /_template/);
     const dir = siteCopy();
     assert.equal(run(dir, 'build-sitemap.mjs').status, 0);
@@ -218,15 +222,33 @@ test.describe('search and growth', () => {
   });
 
   test('robots.txt points at the sitemap', () => {
-    assert.match(read(join(ROOT, 'robots.txt')), /^Sitemap: https:\/\/example\.invalid\/sitemap\.xml$/m);
+    const base = read(join(ROOT, 'index.html')).match(/<link rel="canonical" href="([^"]+)"/)[1];
+    assert.match(read(join(ROOT, 'robots.txt')), new RegExp(`^Sitemap: ${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}sitemap\\.xml$`, 'm'));
   });
 });
+
+function markerFixture(without = []) {
+  const dir = mkdtempSync(join(tmpdir(), 'lt-todo-'));
+  mkdirSync(join(dir, 'scripts'));
+  mkdirSync(join(dir, 'episodes'));
+  copyFileSync(join(ROOT, 'scripts/todo-report.mjs'), join(dir, 'scripts/todo-report.mjs'));
+  const tag = (name, html) => (without.includes(name) ? '' : html);
+  writeFileSync(join(dir, 'index.html'), [
+    tag('tiktok-url', '<a data-todo="tiktok-url">follow</a>'),
+    tag('traveler-story', '<p data-todo="traveler-story">story</p>'),
+    tag('signup-service', '<div data-todo="signup-service">signup</div>'),
+    tag('site-url', '<link rel="canonical" data-todo="site-url">'),
+  ].join('\n'));
+  writeFileSync(join(dir, 'episodes/spring.html'), '<p data-todo="painting-credit">credit</p>');
+  writeFileSync(join(dir, 'episodes/_template.html'), '<p data-todo="painting-credit">t</p><a data-todo="tiktok-url">t</a>');
+  return dir;
+}
 
 test.describe('pending content', () => {
   const MARKERS = ['tiktok-url', 'painting-credit', 'traveler-story', 'signup-service', 'site-url'];
 
   test('todo-report lists every pending marker with what the creator must supply', () => {
-    const r = run(ROOT, 'todo-report.mjs');
+    const r = run(markerFixture(), 'todo-report.mjs');
     assert.equal(r.status, 0, r.stderr);
     for (const m of MARKERS) assert.ok(r.stdout.includes(m), `${m} missing from report`);
     assert.match(r.stdout, /TikTok profile link/);
@@ -235,14 +257,15 @@ test.describe('pending content', () => {
   });
 
   test('todo-report stops listing a marker once it is filled in', () => {
-    const dir = siteCopy();
-    for (const f of htmlFiles().map((p) => p.replace(ROOT, dir))) {
-      writeFileSync(f, read(f).replaceAll(' data-todo="tiktok-url"', ''));
-    }
-    const r = run(dir, 'todo-report.mjs');
+    const r = run(markerFixture(['tiktok-url']), 'todo-report.mjs');
     assert.equal(r.status, 0, r.stderr);
     assert.ok(!r.stdout.includes('tiktok-url'));
     assert.ok(r.stdout.includes('painting-credit'));
+  });
+
+  test('todo-report counts what is still pending', () => {
+    const r = run(markerFixture(['tiktok-url', 'traveler-story', 'signup-service', 'site-url']), 'todo-report.mjs');
+    assert.match(r.stdout, /Pending content \(1\)/);
   });
 
   test('no leftover TODO or lorem text and no dead links in any page', () => {
@@ -255,7 +278,7 @@ test.describe('pending content', () => {
 
   test('README explains preview, new episodes, assets and pending items', () => {
     const readme = read(join(ROOT, 'README.md'));
-    for (const s of ['python3 -m http.server', 'new-episode.mjs', 'make-assets.sh', 'todo-report.mjs', 'example.invalid']) {
+    for (const s of ['python3 -m http.server', 'new-episode.mjs', 'make-assets.sh', 'todo-report.mjs', 'example.invalid', 'Prerequisites', 'npx playwright install chromium', 'ffmpeg']) {
       assert.ok(readme.includes(s), `README missing ${s}`);
     }
   });

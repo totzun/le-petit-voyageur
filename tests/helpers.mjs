@@ -78,3 +78,26 @@ export function assertBasicPage(file) {
     assert.ok(existsSync(target), `${file}: broken link ${link}`);
   }
 }
+
+/** TikTok button and signup must be honest at every stage: disabled placeholder, or a real link. */
+export function assertHonestPlaceholders(html, label = 'page') {
+  const pending = html.match(/<a[^>]*data-todo="tiktok-url"[^>]*>/)?.[0];
+  if (pending) {
+    assert.doesNotMatch(pending, /\shref=/, `${label}: pending TikTok button must not link anywhere`);
+    assert.match(pending, /aria-disabled="true"/, `${label}: pending TikTok button must be aria-disabled`);
+    assert.match(html, /Follow on TikTok \(soon\)/, `${label}: pending TikTok button must say (soon)`);
+  } else {
+    assert.match(html, /<a[^>]*\shref="https:\/\/(www\.)?tiktok\.com\/[^"]+"/, `${label}: TikTok link must be a real tiktok.com address`);
+  }
+  if (/data-todo="signup-service"/.test(html)) {
+    assert.match(html, /Signup opens soon/, `${label}: pending signup must say it opens soon`);
+    assert.doesNotMatch(html, /<form[^>]*action=/, `${label}: pending signup must not have a form action`);
+  }
+}
+
+/** Home grid: at least one episode card whose target exists in the grid, exactly one "soon" card. */
+export function assertHomeGrid(html) {
+  assert.ok((html.match(/class="card"/g) || []).length >= 1, 'no episode card');
+  assert.equal((html.match(/class="card soon"/g) || []).length, 1, 'expected exactly one "soon" card');
+  assert.match(html, /More journeys soon/);
+}
