@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://example.invalid/sitemap.xml
+Sitemap: https://totzun.github.io/le-petit-voyageur/sitemap.xml
