@@ -150,7 +150,7 @@ test.describe('home page', () => {
   }
 });
 
-import { mkdtempSync, cpSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, copyFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
@@ -219,5 +219,44 @@ test.describe('search and growth', () => {
 
   test('robots.txt points at the sitemap', () => {
     assert.match(read(join(ROOT, 'robots.txt')), /^Sitemap: https:\/\/example\.invalid\/sitemap\.xml$/m);
+  });
+});
+
+test.describe('pending content', () => {
+  const MARKERS = ['tiktok-url', 'painting-credit', 'traveler-story', 'signup-service', 'site-url'];
+
+  test('todo-report lists every pending marker with what the creator must supply', () => {
+    const r = run(ROOT, 'todo-report.mjs');
+    assert.equal(r.status, 0, r.stderr);
+    for (const m of MARKERS) assert.ok(r.stdout.includes(m), `${m} missing from report`);
+    assert.match(r.stdout, /TikTok profile link/);
+    assert.match(r.stdout, /index\.html/);
+    assert.doesNotMatch(r.stdout, /_template/);
+  });
+
+  test('todo-report stops listing a marker once it is filled in', () => {
+    const dir = siteCopy();
+    for (const f of htmlFiles().map((p) => p.replace(ROOT, dir))) {
+      writeFileSync(f, read(f).replaceAll(' data-todo="tiktok-url"', ''));
+    }
+    const r = run(dir, 'todo-report.mjs');
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!r.stdout.includes('tiktok-url'));
+    assert.ok(r.stdout.includes('painting-credit'));
+  });
+
+  test('no leftover TODO or lorem text and no dead links in any page', () => {
+    for (const f of htmlFiles()) {
+      const html = read(f).replace(/data-todo="[^"]*"/g, '');
+      assert.doesNotMatch(html, /\bTODO\b|lorem/i, f);
+      assert.doesNotMatch(html, /href="#"/, f);
+    }
+  });
+
+  test('README explains preview, new episodes, assets and pending items', () => {
+    const readme = read(join(ROOT, 'README.md'));
+    for (const s of ['python3 -m http.server', 'new-episode.mjs', 'make-assets.sh', 'todo-report.mjs', 'example.invalid']) {
+      assert.ok(readme.includes(s), `README missing ${s}`);
+    }
   });
 });
